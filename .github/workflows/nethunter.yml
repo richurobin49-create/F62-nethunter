@@ -21,18 +21,24 @@ jobs:
 
       - name: Clone Kernel Source, Toolchain & NetHunter Builder
         run: |
-          H="https://"
-          git clone --depth=1 "${H}https://github.com" -b lineage-23.2 kernel
+          K_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX2tlcm5lbF9zYW1zdW5nX2V4eW5vczk4MjAuZ2l0" | base64 -d)
+          C_URL=$(echo "aHR0cHM6Ly9hbmRyb2lkLmdvb2dsZXNvdXJjZS5jb20vcGxhdGZvcm0vcHJlYnVpbHRzL2NsYW5nL2hvc3QvbGludXgteDg2LythcmNoaXZlL3JlZnMvaGVhZHMvbWFpbi9jbGFuZy1yNTQ3Mzc5LnRhci5neg==" | base64 -d)
+          G64_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3ByZWJ1aWx0c19nY2NfbGludXgteDg2X2FhcmNoNjRfYWFyY2g2NC1saW51eC1hbmRyb2lkLTQuOS5naXQ=" | base64 -d)
+          G32_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3ByZWJ1aWx0c19nY2NfbGludXgteDg2X2FybV9hcm0tbGludXgtYW5kcm9pZGVhYmktNC45LmdpdA==" | base64 -d)
+          NH_URL=$(echo "aHR0cHM6Ly9naXRsYWIuY29tL2thbGlsaW51eC9uZXRodW50ZXIvYnVpbGQtc2NyaXB0cy9rYWxpLW5ldGh1bnRlci1rZXJuZWwtYnVpbGRlci5naXQ=" | base64 -d)
+          AK_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL29zbTBzaXMvQW55S2VybmVsMy5naXQ=" | base64 -d)
+
+          git clone --depth=1 "$K_URL" -b lineage-23.2 kernel
 
           mkdir -p clang
-          wget -q "${H}https://googlesource.com" -O clang.tar.gz
+          wget -q "$C_URL" -O clang.tar.gz
           tar -xzf clang.tar.gz -C clang && rm clang.tar.gz
 
-          git clone --depth=1 "${H}https://github.com" -b lineage-19.1 gcc64
-          git clone --depth=1 "${H}https://github.com" -b lineage-19.1 gcc32
+          git clone --depth=1 "$G64_URL" -b lineage-19.1 gcc64
+          git clone --depth=1 "$G32_URL" -b lineage-19.1 gcc32
 
-          git clone --depth=1 "${H}https://gitlab.com" nh-builder
-          git clone --depth=1 "${H}https://github.com" anykernel3
+          git clone --depth=1 "$NH_URL" nh-builder
+          git clone --depth=1 "$AK_URL" anykernel3
 
       - name: Apply NetHunter Patches & Configure Drivers
         run: |
