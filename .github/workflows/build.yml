@@ -1,0 +1,115 @@
+name: Build F62 NetHunter Kernel (Android 16)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Maximize Build Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
+          df -h
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf \
+            libelf-dev liblz4-tool libncurses5-dev libssl-dev libxml2-utils lzop \
+            python3 python-is-python3 unzip wget xz-utils zip zlib1g-dev
+
+      - name: Clone Kernel Source, Toolchain & NetHunter Builder
+        run: |
+          git clone --depth=1 https://github.com -b lineage-23.2 kernel
+
+          mkdir -p clang
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang && rm clang.tar.gz
+
+          git clone --depth=1 https://github.com -b lineage-19.1 gcc64
+          git clone --depth=1 https://github.com -b lineage-19.1 gcc32
+
+          git clone --depth=1 https://gitlab.com nh-builder
+          git clone --depth=1 https://github.com anykernel3
+
+      - name: Apply NetHunter Patches & Enable Drivers
+        run: |
+          cd kernel
+          for p in ../nh-builder/patches/4.14/*wifi-injection*.patch ../nh-builder/patches/4.14/*hid*.patch; do
+            [ -f "$p" ] && patch -p1 --forward --batch < "$p" || true
+          done
+
+          DEFCONFIG="arch/arm64/configs/exynos9820-f62_defconfig"
+          cat << 'EOF' >> $DEFCONFIG
+          CONFIG_MODULES=y
+          CONFIG_MODULE_UNLOAD=y
+          CONFIG_CFG80211=y
+          CONFIG_CFG80211_WEXT=y
+          CONFIG_MAC80211=y
+          CONFIG_MAC80211_MESH=y
+          CONFIG_USB_NET_DRIVERS=y
+          CONFIG_ATH9K_HTC=y
+          CONFIG_RT2X00=y
+          CONFIG_RT2800USB=y
+          CONFIG_RT2800USB_RT33XX=y
+          CONFIG_RT2800USB_RT35XX=y
+          CONFIG_RT2800USB_RT3573=y
+          CONFIG_RT2800USB_RT53XX=y
+          CONFIG_RT2800USB_RT55XX=y
+          CONFIG_USB_CONFIGFS=y
+          CONFIG_USB_CONFIGFS_F_HID=y
+          CONFIG_BT_RFCOMM=y
+          CONFIG_BT_RFCOMM_TTY=y
+          CONFIG_BT_HIDP=y
+          EOF
+
+      - name: Compile Kernel
+        run: |
+          export PATH="$PWD/clang/bin:$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
+          cd kernel
+          mkdir -p out
+
+          make -j$(nproc) O=out ARCH=arm64 exynos9820-f62_defconfig
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            Image dtbo.img
+
+      - name: Package Flashable AnyKernel3 Zip
+        run: |
+          cp kernel/out/arch/arm64/boot/Image anykernel3/
+          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel3/ || true
+
+          cat << 'EOF' > anykernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=NetHunter Kernel for Galaxy F62 (Android 16)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=f62
+          device.name2=SM-E625F
+          '; }
+
+          block=/dev/block/by-name/boot;
+          is_slot_device=0;
+          ramdisk_compression=auto;
+
+          . tools/ak3-core.sh;
+          dump_boot;
+          write_boot;
+          EOF
+
+          cd anykernel3
+          zip -r9 ../F62-NetHunter-Android16.zip * -x .git README.md *placeholder
+
+      - name: Upload Flashable Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: F62-NetHunter-Android16
+          path: F62-NetHunter-Android16.zip
