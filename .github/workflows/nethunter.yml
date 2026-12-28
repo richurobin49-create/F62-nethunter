@@ -19,8 +19,17 @@ jobs:
             libelf-dev liblz4-tool libncurses5-dev libssl-dev libxml2-utils lzop \
             python3 python-is-python3 unzip wget xz-utils zip zlib1g-dev
 
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-f62-${{ github.run_id }}
+          restore-keys: |
+            ccache-f62-
+
       - name: Clone Kernel Source, Toolchain & NetHunter Builder
         run: |
+          set -euo pipefail
           K_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX2tlcm5lbF9zYW1zdW5nX2V4eW5vczk4MjAuZ2l0" | base64 -d)
           C_URL=$(echo "aHR0cHM6Ly9hbmRyb2lkLmdvb2dsZXNvdXJjZS5jb20vcGxhdGZvcm0vcHJlYnVpbHRzL2NsYW5nL2hvc3QvbGludXgteDg2LythcmNoaXZlL3JlZnMvaGVhZHMvbWFpbi9jbGFuZy1yNTQ3Mzc5LnRhci5neg==" | base64 -d)
           G64_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3ByZWJ1aWx0c19nY2NfbGludXgteDg2X2FhcmNoNjRfYWFyY2g2NC1saW51eC1hbmRyb2lkLTQuOS5naXQ=" | base64 -d)
@@ -42,13 +51,27 @@ jobs:
 
       - name: Apply NetHunter Patches & Configure Drivers
         run: |
+          set -euo pipefail
           cd kernel
+
           for p in ../nh-builder/patches/4.14/*wifi-injection*.patch ../nh-builder/patches/4.14/*hid*.patch; do
-            [ -f "$p" ] && patch -p1 --forward --batch < "$p" || true
+            if [ -f "$p" ]; then
+              echo "Applying $p"
+              patch -p1 --forward --batch < "$p"
+            fi
           done
 
+          # Fail if any rejected hunks were created
+          if find . -name "*.rej" | grep -q .; then
+            echo "ERROR: Found rejected patch hunks (.rej):"
+            find . -name "*.rej"
+            exit 1
+          fi
+
           DEFCONFIG="arch/arm64/configs/exynos9820-f62_defconfig"
-          cat << 'EOF' >> $DEFCONFIG
+          [ -f "$DEFCONFIG" ] || { echo "ERROR: $DEFCONFIG not found"; exit 1; }
+
+          cat << 'EOF' >> "$DEFCONFIG"
           CONFIG_MODULES=y
           CONFIG_MODULE_UNLOAD=y
           CONFIG_CFG80211=y
@@ -71,22 +94,38 @@ jobs:
           CONFIG_BT_HIDP=y
           EOF
 
-      - name: Compile Kernel
+      - name: Compile & Verify Kernel Config
         run: |
+          set -euo pipefail
           export PATH="$PWD/clang/bin:$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
+          export CCACHE_DIR="$HOME/.cache/ccache"
           cd kernel
           mkdir -p out
 
-          make -j$(nproc) O=out ARCH=arm64 exynos9820-f62_defconfig
+          make -j$(nproc) O=out ARCH=arm64 CC="ccache clang" exynos9820-f62_defconfig
+
+          echo "=== Verifying required CONFIG symbols in out/.config ==="
+          for sym in CONFIG_CFG80211 CONFIG_MAC80211 CONFIG_ATH9K_HTC CONFIG_RT2800USB CONFIG_USB_CONFIGFS_F_HID CONFIG_BT_RFCOMM; do
+            val=$(grep -E "^${sym}=(y|m)$" out/.config || true)
+            if [ -z "$val" ]; then
+              echo "ERROR: $sym is not enabled (=y or =m) in out/.config"
+              exit 1
+            fi
+            echo "OK: $val"
+          done
+
           make -j$(nproc) O=out ARCH=arm64 \
-            CC=clang \
+            CC="ccache clang" \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-android- \
             CROSS_COMPILE_ARM32=arm-linux-androideabi- \
             Image
 
-      - name: Package Flashable AnyKernel3 Zip
+          [ -s out/arch/arm64/boot/Image ] || { echo "ERROR: Built Image is missing or empty"; exit 1; }
+
+      - name: Package & Test Flashable AnyKernel3 Zip
         run: |
+          set -euo pipefail
           cp kernel/out/arch/arm64/boot/Image anykernel3/
 
           cat << 'EOF' > anykernel3/anykernel.sh
@@ -111,8 +150,11 @@ jobs:
           write_boot;
           EOF
 
-          cd anykernel3
-          zip -r9 ../F62-NetHunter-Android16.zip * -x .git README.md *placeholder
+          (cd anykernel3 && zip -r9 ../F62-NetHunter-Android16.zip * -x .git '*placeholder')
+
+          echo "=== Validating zip integrity and contents ==="
+          unzip -t F62-NetHunter-Android16.zip
+          unzip -l F62-NetHunter-Android16.zip | grep -E "(^| )Image$|anykernel\.sh$"
 
       - name: Upload Flashable Kernel Zip
         uses: actions/upload-artifact@v4
