@@ -83,12 +83,11 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-android- \
             CROSS_COMPILE_ARM32=arm-linux-androideabi- \
-            Image dtbo.img
+            Image
 
       - name: Package Flashable AnyKernel3 Zip
         run: |
           cp kernel/out/arch/arm64/boot/Image anykernel3/
-          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel3/ || true
 
           cat << 'EOF' > anykernel3/anykernel.sh
           ### AnyKernel3 Ramdisk Mod Script
