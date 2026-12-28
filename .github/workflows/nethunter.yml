@@ -21,17 +21,18 @@ jobs:
 
       - name: Clone Kernel Source, Toolchain & NetHunter Builder
         run: |
-          git clone --depth=1 https://github.com -b lineage-23.2 kernel
+          H="https://"
+          git clone --depth=1 "${H}https://github.com" -b lineage-23.2 kernel
 
           mkdir -p clang
-          wget -q https://googlesource.com -O clang.tar.gz
+          wget -q "${H}https://googlesource.com" -O clang.tar.gz
           tar -xzf clang.tar.gz -C clang && rm clang.tar.gz
 
-          git clone --depth=1 https://github.com -b lineage-19.1 gcc64
-          git clone --depth=1 https://github.com -b lineage-19.1 gcc32
+          git clone --depth=1 "${H}https://github.com" -b lineage-19.1 gcc64
+          git clone --depth=1 "${H}https://github.com" -b lineage-19.1 gcc32
 
-          git clone --depth=1 https://gitlab.com nh-builder
-          git clone --depth=1 https://github.com anykernel3
+          git clone --depth=1 "${H}https://gitlab.com" nh-builder
+          git clone --depth=1 "${H}https://github.com" anykernel3
 
       - name: Apply NetHunter Patches & Configure Drivers
         run: |
